@@ -21,27 +21,46 @@ public class TCPClientHandler implements Runnable {
 
     public void readMessages(Socket clientSocket) {
         BufferedReader reader;
+        boolean closing = false;
         try {
 
             reader = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
             System.out.println(clientName + " Read Thread Starting");
 
-            while (true) {
+            while (!closing) {
                 try {
-                    String name = reader.readLine();
                     String message = reader.readLine();
 
-                    System.out.println("Received message");
-                    serverMessageQueue.put(new Message(name, message));
-                } catch (IOException e) {
-                    e.printStackTrace();
+                    String[] messageSplit = message.split(" ");
+
+                    if (messageSplit.length == 0) {
+                        // todo: error?
+                    } else {
+                        switch (messageSplit[0]) {
+                            case "CALC":
+                                if (messageSplit.length == 3) {
+                                    System.out.println("Received message");
+                                    serverMessageQueue.put(new Message(messageSplit[1], messageSplit[2]));
+                                }
+                                break;
+                            case "EXIT":
+                                closing = true;
+                                serverMessageQueue.put(new Message(clientName, true));
+                                clientSocket.close();
+                                break;
+                            default:
+                                // todo: handle error?
+                                break;
+                        }
+                    }
+
                 } catch (InterruptedException e) {
                     e.printStackTrace();
                 }
             }
-            // todo: reader.close();
-        } catch (IOException e) {
 
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
 
     }

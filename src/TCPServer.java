@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
-
 class TCPServer {
     // one single incomingMessageQueue manages input from all threads to the server
     // this is a BlockingQueue to prevent synchronization issues
@@ -24,15 +23,22 @@ class TCPServer {
                 while (!closing) {
                     if (!incomingMessageQueue.isEmpty()) {
                         Message mathMessage = incomingMessageQueue.take();
-                        System.out.println("Received math string " + mathMessage.message + " from " + mathMessage.name);
+                        if (mathMessage.exit) {
+                            outgoingSocketsByName.get(mathMessage.name).close();
+                            outgoingSocketsByName.remove(mathMessage.name);
 
-                        // do math
-                        Integer result = Calculator.calculate(mathMessage.message);
-                        System.out.println("Math");
+                            System.out.println("Closed socket " + mathMessage.name);
+                        } else {
+                            System.out.println("Received math string " + mathMessage.message + " from " + mathMessage.name);
 
-                        // todo: may need to handle this in the same thread with other information to avoid sync issues?
-                        DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
-                        outputStream.writeBytes(result + "\n");
+                            // do math
+                            Integer result = Calculator.calculate(mathMessage.message);
+
+                            // send response: RES result
+                            System.out.println("Math result: sending " + result);
+                            DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
+                            outputStream.writeBytes("RES " + result + "\n");
+                        }
                     }
                 }
             } catch (Exception e) {
@@ -90,27 +96,29 @@ class TCPServer {
 
             clientName = inFromClient.readLine();
 
-            System.out.println("Server received client name" + clientName);
+            System.out.println("Server received client name " + clientName);
 
             if (outgoingSocketsByName.containsKey(clientName)) {
                 // ack is 0 if client name already exists
                 // todo: make this into a real packet based on design
-                outToClient.writeBytes("0\n");
-                // todo: re-request or close connection
+                outToClient.writeBytes("ACK 0\n");
+
+                // close connection - force client to re-request
+                connectionSocket.close();
+            } else {
+                // ack is 1 if successful connection
+                // todo: make this into a real packet based on design
+                System.out.println("Sending acknowledgement");
+                outToClient.writeBytes("ACK 1\n");
+
+                outgoingSocketsByName.put(clientName, connectionSocket);
+
+                TCPClientHandler clientConnection = new TCPClientHandler(connectionSocket, incomingMessageQueue, clientName);
+                Thread thread = new Thread(clientConnection);
+                thread.start();
+
+                logConnectionStart(clientName, new Date());
             }
-
-            // ack is 1 if successful connection
-            // todo: make this into a real packet based on design
-            System.out.println("Sending acknowledgement");
-            outToClient.writeBytes("1\n");
-
-            outgoingSocketsByName.put(clientName, connectionSocket);
-
-            TCPClientHandler clientConnection = new TCPClientHandler(connectionSocket, incomingMessageQueue, clientName);
-            Thread thread = new Thread(clientConnection);
-            thread.start();
-
-            logConnectionStart(clientName, new Date());
         }
 
     }
