@@ -74,9 +74,21 @@ class TCPClient {
 
                 } else if (ackFromServer.contains("0") && ackFromServer.contains("ACK") ) {
                     // if name is not accepted, close and reconnect with a new name
-                    clientSocket.close();
-                    clientSocket = new Socket(HOST_IP_ADDR, serverPort);
                     clientName = null;
+                    // outToServer.writeBytes("EXIT\n");
+
+                    inFromServer.close();
+                    outToServer.close();
+                    clientSocket.close();
+
+                    clientSocket = new Socket(HOST_IP_ADDR, serverPort);
+
+                    inFromServer =
+                            new BufferedReader(new
+                                    InputStreamReader(clientSocket.getInputStream()));
+                    outToServer =
+                            new DataOutputStream(clientSocket.getOutputStream());
+
                 }
             }
         }
@@ -89,7 +101,7 @@ class TCPClient {
                 // send EXIT message to server
                 outToServer.writeBytes("EXIT\n");
                 closing = true;
-            } else if (!isValidMathExpr(mathExpression)) {
+            } else if (!Calculator.isValidExpression(mathExpression)) {
                 // check expressions before ending them to the server
                 System.out.println("Invalid expression; please try again");
             } else {
@@ -102,7 +114,11 @@ class TCPClient {
                 // split out result
                 String[] mathResult = resultFromServer.split(" ");
                 if (mathResult.length >= 2 && Objects.equals(mathResult[0], "RES")) {
-                    System.out.println("Result from server: " + mathResult[1]);
+                    if (Integer.parseInt(mathResult[1]) == 1 && mathResult.length >=3) { // valid prompt
+                        System.out.println("Result from server: " + mathResult[2]);
+                    } else {
+                        System.out.println("Invalid math expression; please double-check your syntax");
+                    }
                 } else {
                     System.out.println("Invalid response received from server");
                 }

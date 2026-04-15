@@ -15,12 +15,22 @@ class TCPServer {
     // one single incomingMessageQueue manages input from all threads to the server
     // this is a BlockingQueue to prevent synchronization issues
     private BlockingQueue<Message> incomingMessageQueue;
-    private Map<String, Socket> outgoingSocketsByName;
+    private final Map<String, Socket> outgoingSocketsByName;
+
+    // server port number (assigned in constructor)
+    Integer port;
+    // boolean to help shut down and close the connection
+    boolean closing = false;
+
+    // constant vars
+    static final String FILENAME = "connections.log";
+
 
     class MathThread implements Runnable {
         public void run() {
-            try {
-                while (!closing) {
+
+            while (!closing) {
+                try {
                     if (!incomingMessageQueue.isEmpty()) {
                         Message mathMessage = incomingMessageQueue.take();
                         if (mathMessage.exit) {
@@ -34,26 +44,28 @@ class TCPServer {
                             // do math
                             Integer result = Calculator.calculate(mathMessage.message);
 
+                            // get output stream by name
+                            DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
+
+                            // if the class is invalid, send res with valid = 0
+                            if (result == null) {
+                                ProtocolHelper.createAndSendMessage("RES", "0", outputStream);
+                            }
+
                             // send response: RES result
                             System.out.println("Math result: sending " + result);
-                            DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
-                            outputStream.writeBytes("RES " + result + "\n");
+                            ProtocolHelper.createAndSendMessage("RES", "1 " + result.toString(), outputStream);
                         }
                     }
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                } catch (IOException e) {
+                    e.printStackTrace();
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
             }
+
         }
     }
-
-
-    Integer port;
-    // boolean to help shut down and close the connection
-    boolean closing = false;
-
-    // constant var
-    static final String FILENAME = "connections.log";
 
     TCPServer(Integer _port) {
         port = _port;
@@ -78,15 +90,13 @@ class TCPServer {
 
         ServerSocket welcomeSocket = new ServerSocket(port);
 
-        while (!closing) {
+        Thread t = new Thread(new MathThread());
+        t.start();
 
+        while (!closing) {
             System.out.println("Server is UP and running!");
             Socket connectionSocket = welcomeSocket.accept();
 
-            Thread t = new Thread(new MathThread());
-            t.start();
-
-            // todo: move below into thread, or complete it asynchronously
             String clientName;
 
             BufferedReader inFromClient = new BufferedReader(new InputStreamReader(connectionSocket.getInputStream()));
@@ -100,16 +110,15 @@ class TCPServer {
 
             if (outgoingSocketsByName.containsKey(clientName)) {
                 // ack is 0 if client name already exists
-                // todo: make this into a real packet based on design
-                outToClient.writeBytes("ACK 0\n");
+                System.out.println("Sending failed acknowledgement");
+                ProtocolHelper.createAndSendMessage("ACK", Integer.toString(0), outToClient);
 
                 // close connection - force client to re-request
                 connectionSocket.close();
             } else {
                 // ack is 1 if successful connection
-                // todo: make this into a real packet based on design
                 System.out.println("Sending acknowledgement");
-                outToClient.writeBytes("ACK 1\n");
+                ProtocolHelper.createAndSendMessage("ACK", Integer.toString(1), outToClient);
 
                 outgoingSocketsByName.put(clientName, connectionSocket);
 
@@ -123,11 +132,9 @@ class TCPServer {
 
     }
 
-    public static void main(String[] args) throws Exception {
+    static void main(String[] args) throws Exception {
         try {
             Integer inputPort = Integer.parseInt(args[0]);
-
-            // todo: check that port is valid
 
             TCPServer server = new TCPServer(inputPort);
             server.runServer();

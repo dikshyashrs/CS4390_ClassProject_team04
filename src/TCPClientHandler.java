@@ -8,7 +8,6 @@ import java.util.concurrent.BlockingQueue;
 
 public class TCPClientHandler implements Runnable {
     private BlockingQueue<Message> serverMessageQueue;
-    // protected Integer nodeId;
     protected String clientName;
     Socket sock;
 
@@ -21,43 +20,50 @@ public class TCPClientHandler implements Runnable {
 
     public void readMessages(Socket clientSocket) {
         BufferedReader reader;
-        boolean closing = false;
+        boolean closingThread = false;
         try {
 
             reader = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
             System.out.println(clientName + " Read Thread Starting");
 
-            while (!closing) {
+            while (!closingThread) {
                 try {
                     String message = reader.readLine();
 
-                    String[] messageSplit = message.split(" ");
-
-                    if (messageSplit.length == 0) {
-                        // todo: error?
+                    if (message == null) {
+                        // connection has been closed by client or network event; print error and end handler
+                        closingThread = true;
+                        System.out.println("Error: Connection closed by client");
                     } else {
-                        switch (messageSplit[0]) {
-                            case "CALC":
-                                if (messageSplit.length == 3) {
-                                    System.out.println("Received message");
-                                    serverMessageQueue.put(new Message(messageSplit[1], messageSplit[2]));
-                                }
-                                break;
-                            case "EXIT":
-                                closing = true;
-                                serverMessageQueue.put(new Message(clientName, true));
-                                clientSocket.close();
-                                break;
-                            default:
-                                // todo: handle error?
-                                break;
+
+                        String[] messageSplit = message.split(" ");
+
+                        if (messageSplit.length == 0) {
+                            System.out.println("Error; no data sent");
+                        } else {
+                            switch (messageSplit[0]) {
+                                case "CALC":
+                                    if (messageSplit.length == 3) {
+                                        System.out.println("Received message");
+                                        serverMessageQueue.put(new Message(messageSplit[1], messageSplit[2]));
+                                    }
+                                    break;
+                                case "EXIT":
+                                    closingThread = true;
+                                    serverMessageQueue.put(new Message(clientName, true));
+                                    clientSocket.close();
+                                    break;
+                                default:
+                                    System.out.println("Received invalid message from client");
+                                    break;
+                            }
                         }
                     }
-
                 } catch (InterruptedException e) {
                     e.printStackTrace();
                 }
             }
+
 
         } catch (IOException e) {
             throw new RuntimeException(e);
