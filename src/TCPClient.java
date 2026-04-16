@@ -77,6 +77,15 @@ class TCPClient {
                         if (isValidName(newName)) {
                             clientName = newName;
                         }
+
+                        clientSocket = new Socket(serverIp, serverPort);
+
+                        inFromServer =
+                                new BufferedReader(new
+                                        InputStreamReader(clientSocket.getInputStream()));
+                        outToServer =
+                                new DataOutputStream(clientSocket.getOutputStream());
+
                     } else {
                         outToServer.writeBytes(clientName + '\n');
 
@@ -88,20 +97,10 @@ class TCPClient {
                         } else if (ackFromServer.contains("0") && ackFromServer.contains("ACK")) {
                             // if name is not accepted, close and reconnect with a new name
                             clientName = null;
-                            // outToServer.writeBytes("EXIT\n");
 
                             inFromServer.close();
                             outToServer.close();
                             clientSocket.close();
-
-                            clientSocket = new Socket(serverIp, serverPort);
-
-                            inFromServer =
-                                    new BufferedReader(new
-                                            InputStreamReader(clientSocket.getInputStream()));
-                            outToServer =
-                                    new DataOutputStream(clientSocket.getOutputStream());
-
                         }
                     }
                 } catch (IOException e) {
