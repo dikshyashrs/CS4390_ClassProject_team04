@@ -10,26 +10,25 @@ import java.util.Objects;
 class TCPClient {
 
     /***
-     * checks if a client name is valid (not empty and has no spaces)
+     * checks if a client name is valid (not empty and has no semicolons)
      * @param name client name
      * @return true if name is valid, false if not
      */
     public static boolean isValidName(String name) {
-        return (!name.isEmpty()) && (!name.contains(" "));
+        return (!name.isEmpty()) && (!name.contains(";"));
     }
 
     String clientName;
     Integer serverPort;
     String serverIp;
-    // final String HOST_IP_ADDR = "127.0.0.1";
 
     /***
-     * Create a TCPCLient object
+     * Create a TCPClient object
      * @param _serverPort port number of server
      * @param _server_ip IP address of server (string)
      * @param _clientName preferred name of client
      */
-    public TCPClient(Integer _serverPort,  String _server_ip, String _clientName) {
+    public TCPClient(Integer _serverPort, String _server_ip, String _clientName) {
         serverPort = _serverPort;
         if (isValidName(_clientName)) {
             clientName = _clientName;
@@ -54,6 +53,8 @@ class TCPClient {
         DataOutputStream outToServer = null;
 
         try {
+
+            // init socket and streams
             clientSocket = new Socket(serverIp, serverPort);
 
             inFromUser =
@@ -65,10 +66,12 @@ class TCPClient {
                     new DataOutputStream(clientSocket.getOutputStream());
 
 
+            // continue reconnecting while the server sends back failed connections
             boolean receivedAck1 = false;
             while (!receivedAck1) {
                 try {
-                    if (clientName == null) {
+                    if (clientName == null || clientSocket == null) {
+                        // need to prompt for new name
                         System.out.println("Invalid name, please try again");
                         String newName = null;
 
@@ -78,19 +81,23 @@ class TCPClient {
                             clientName = newName;
                         }
 
-                        clientSocket = new Socket(serverIp, serverPort);
+                        // need to reconnect
+                        if (clientSocket == null) {
 
-                        inFromServer =
-                                new BufferedReader(new
-                                        InputStreamReader(clientSocket.getInputStream()));
-                        outToServer =
-                                new DataOutputStream(clientSocket.getOutputStream());
+                            clientSocket = new Socket(serverIp, serverPort);
+
+                            inFromServer =
+                                    new BufferedReader(new
+                                            InputStreamReader(clientSocket.getInputStream()));
+                            outToServer =
+                                    new DataOutputStream(clientSocket.getOutputStream());
+                        }
 
                     } else {
-                        outToServer.writeBytes(clientName + '\n');
+                        // send name to server
+                        ProtocolHelper.createAndSendMessage("JOIN", clientName, outToServer);
 
                         ackFromServer = inFromServer.readLine();
-                        System.out.println(ackFromServer);
                         if (ackFromServer.contains("1") && ackFromServer.contains("ACK")) {
                             receivedAck1 = true;
 
@@ -101,6 +108,7 @@ class TCPClient {
                             inFromServer.close();
                             outToServer.close();
                             clientSocket.close();
+                            clientSocket = null;
                         }
                     }
                 } catch (IOException e) {
@@ -111,24 +119,24 @@ class TCPClient {
             // after setting type, check that it is valid (this will occur name is correct, not duplicate)
             while (!closing) {
                 try {
-                    System.out.println("Enter a math expression with no spaces; maximum length is 300 characters. To close your connection, enter 'EXIT'.");
+                    System.out.println("Enter a math expression; maximum length is 300 characters. To close your connection, enter 'EXIT'.");
                     String mathExpression = inFromUser.readLine();
                     if (mathExpression.toLowerCase().contains("exit")) {
                         // send EXIT message to server
                         outToServer.writeBytes("EXIT\n");
                         closing = true;
-                    } else if (!Calculator.isValidExpression(mathExpression)) {
+                    } else if (!Calculator.isValidExpression(mathExpression) || mathExpression.length() > 300) {
                         // check expressions before ending them to the server
                         System.out.println("Invalid expression; please try again");
                     } else {
                         // send math expression to server (space-separated)
-                        outToServer.writeBytes("CALC " + clientName + " " + mathExpression + "\n");
+                        ProtocolHelper.createAndSendMessage("CALC", clientName + ";" + mathExpression, outToServer);
 
                         // this is blocking - will wait for response
                         String resultFromServer = inFromServer.readLine();
 
                         // split out result
-                        String[] mathResult = resultFromServer.split(" ");
+                        String[] mathResult = resultFromServer.split(";");
                         if (mathResult.length >= 2 && Objects.equals(mathResult[0], "RES")) {
                             if (Integer.parseInt(mathResult[1]) == 1 && mathResult.length >= 3) { // valid prompt
                                 System.out.println("Result from server: " + mathResult[2]);
@@ -149,7 +157,7 @@ class TCPClient {
         }
     }
 
-    static void main(String[] args) throws Exception {
+    static void main(String[] args) {
         try {
             TCPClient tcpClient = new TCPClient(Integer.parseInt(args[0]), args[1], args[2]);
             tcpClient.runClient();

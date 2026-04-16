@@ -8,6 +8,7 @@ import java.net.*;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
@@ -58,8 +59,8 @@ class TCPServer {
                                 System.out.println("Error in math calculation for client " + mathMessage.name);
                             } else {
                                 // send response: RES result
-                                System.out.println("Math result: sending " + result);
-                                ProtocolHelper.createAndSendMessage("RES", "1 " + result.toString(), outputStream);
+                                System.out.println("Math result: sending " + result + " to client " + mathMessage.name);
+                                ProtocolHelper.createAndSendMessage("RES", "1;" + result.toString(), outputStream);
                             }
                         }
                     }
@@ -97,30 +98,33 @@ class TCPServer {
         t.start();
 
         while (!closing) {
-            System.out.println("Server is UP and running!");
             Socket connectionSocket = welcomeSocket.accept();
 
-            String clientName;
 
             BufferedReader inFromClient = new BufferedReader(new InputStreamReader(connectionSocket.getInputStream()));
 
             DataOutputStream outToClient =
                     new DataOutputStream(connectionSocket.getOutputStream());
 
-            clientName = inFromClient.readLine();
+            String clientName = null;
 
-            System.out.println("Server received client name " + clientName);
+            // split message (ex "JOIN;Client1\n") and extract name (no spaces)
+            String[] fromClient = inFromClient.readLine().split(";");
+            if (fromClient.length >= 2 && Objects.equals(fromClient[0], "JOIN")) {
+                clientName = fromClient[1];
+                System.out.println("Server received client name " + clientName);
+            }
 
-            if (outgoingSocketsByName.containsKey(clientName)) {
+            if (clientName == null || outgoingSocketsByName.containsKey(clientName)) {
                 // ack is 0 if client name already exists
-                System.out.println("Sending failed acknowledgement");
+                System.out.println("Sending failed acknowledgement to client " + clientName);
                 ProtocolHelper.createAndSendMessage("ACK", Integer.toString(0), outToClient);
 
                 // close connection - force client to re-request
                 connectionSocket.close();
             } else {
                 // ack is 1 if successful connection
-                System.out.println("Sending acknowledgement");
+                System.out.println("Sending successful acknowledgement to client " + clientName);
                 ProtocolHelper.createAndSendMessage("ACK", Integer.toString(1), outToClient);
 
                 outgoingSocketsByName.put(clientName, connectionSocket);

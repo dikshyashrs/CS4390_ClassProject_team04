@@ -18,6 +18,10 @@ public class TCPClientHandler implements Runnable {
         sock = _sock;
     }
 
+    /***
+     * For a given socket connection with a particular client, manage incoming messages for the server.
+     * @param clientSocket
+     */
     public void readMessages(Socket clientSocket) {
         BufferedReader reader;
         boolean closingThread = false;
@@ -26,6 +30,7 @@ public class TCPClientHandler implements Runnable {
             reader = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
             System.out.println(clientName + " Read Thread Starting");
 
+            // Run a thread to read incoming messages for the given socket
             while (!closingThread) {
                 try {
                     String message = reader.readLine();
@@ -34,9 +39,9 @@ public class TCPClientHandler implements Runnable {
                         // connection has been closed by client or network event; print error and end handler
                         closingThread = true;
                         System.out.println("Error: Connection closed by client");
-                    } else {
-
-                        String[] messageSplit = message.split(" ");
+                    } else {        // message was successfully received
+                        // split message on semicolon
+                        String[] messageSplit = message.split(";");
 
                         if (messageSplit.length == 0) {
                             System.out.println("Error; no data sent");
@@ -44,7 +49,6 @@ public class TCPClientHandler implements Runnable {
                             switch (messageSplit[0]) {
                                 case "CALC":
                                     if (messageSplit.length == 3) {
-                                        System.out.println("Received message");
                                         serverMessageQueue.put(new Message(messageSplit[1], messageSplit[2]));
                                     }
                                     break;
@@ -72,9 +76,6 @@ public class TCPClientHandler implements Runnable {
     }
 
     public void run() {
-        //Listens for a connection to be made to this socket and accepts it
-        //The method blocks until a connection is made
-
         readMessages(sock);
     }
 }

@@ -14,7 +14,7 @@ public class ProtocolHelper {
      */
     public static void createAndSendMessage(String messageType, String data, DataOutputStream outputStream) throws IOException {
         if (data.length() < MAX_INPUT_LENGTH_BYTES) {
-            String message = messageType + " " + data + "\n";
+            String message = messageType + ";" + data + "\n";
             outputStream.writeBytes(message);
         }
     }
