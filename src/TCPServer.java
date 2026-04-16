@@ -4,54 +4,43 @@
  */
 
 import java.io.*;
-import java.net.*;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.text.DecimalFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
-
 class TCPServer {
-    // one single incomingMessageQueue manages input from all threads to the server
-    // this is a BlockingQueue to prevent synchronization issues
-    private BlockingQueue<Message> incomingMessageQueue;
-    private Map<String, Socket> outgoingSocketsByName;
+    // constant vars
+    static final String FILENAME = "connections.log";
+    private final Map<String, Socket> outgoingSocketsByName;
 
-    class MathThread implements Runnable {
-        public void run() {
-            try {
-                while (!closing) {
-                    if (!incomingMessageQueue.isEmpty()) {
-                        Message mathMessage = incomingMessageQueue.take();
-                        System.out.println("Received math string " + mathMessage.message + " from " + mathMessage.name);
-
-                        // do math
-                        Integer result = Calculator.calculate(mathMessage.message);
-                        System.out.println("Math");
-
-                        // todo: may need to handle this in the same thread with other information to avoid sync issues?
-                        DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
-                        outputStream.writeBytes(result + "\n");
-                    }
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-    }
-
-
+    // server port number (assigned in constructor)
     Integer port;
     // boolean to help shut down and close the connection
     boolean closing = false;
-
-    // constant var
-    static final String FILENAME = "connections.log";
+    // one single incomingMessageQueue manages input from all threads to the server
+    // this is a BlockingQueue to prevent synchronization issues
+    private BlockingQueue<Message> incomingMessageQueue;
 
     TCPServer(Integer _port) {
         port = _port;
         outgoingSocketsByName = new HashMap<String, Socket>();
+    }
+
+    static void main(String[] args) throws Exception {
+        try {
+            Integer inputPort = Integer.parseInt(args[0]);
+
+            TCPServer server = new TCPServer(inputPort);
+            server.runServer();
+        } catch (NumberFormatException e) {
+            System.out.println("Incorrect or missing arguments, please add a valid port number");
+        }
     }
 
     private void logConnectionStart(String clientName, Date connectionTime) {
@@ -72,62 +61,115 @@ class TCPServer {
 
         ServerSocket welcomeSocket = new ServerSocket(port);
 
-        while (!closing) {
+        Thread mathThread = new Thread(new MathThread());
+        mathThread.start();
 
-            System.out.println("Server is UP and running!");
+        /*
+         * Add shutdown hook to handle ctrl+c
+         * Clears all threads and closes connections
+         */
+        Runtime.getRuntime().addShutdownHook(new Thread() {
+            public void run() {
+                closing = true;
+                // Close all connections. Client threads will automatically shut down after connection ends.
+                System.out.println("Shutting down - closing all connections");
+                outgoingSocketsByName.forEach((key, socket) -> {
+                    try {
+                        socket.close();
+                    } catch (IOException e) {
+                        System.out.println("Failed to close connection for client " + key);
+                    }
+                });
+            }
+        });
+
+        while (!closing) {
             Socket connectionSocket = welcomeSocket.accept();
 
-            Thread t = new Thread(new MathThread());
-            t.start();
-
-            // todo: move below into thread, or complete it asynchronously
-            String clientName;
 
             BufferedReader inFromClient = new BufferedReader(new InputStreamReader(connectionSocket.getInputStream()));
 
             DataOutputStream outToClient =
                     new DataOutputStream(connectionSocket.getOutputStream());
 
-            clientName = inFromClient.readLine();
+            String clientName = null;
 
-            System.out.println("Server received client name" + clientName);
-
-            if (outgoingSocketsByName.containsKey(clientName)) {
-                // ack is 0 if client name already exists
-                // todo: make this into a real packet based on design
-                outToClient.writeBytes("0\n");
-                // todo: re-request or close connection
+            // split message (ex "JOIN;Client1\n") and extract name (no spaces)
+            String[] fromClient = inFromClient.readLine().split(";");
+            if (fromClient.length >= 2 && Objects.equals(fromClient[0], "JOIN")) {
+                clientName = fromClient[1];
+                System.out.println("Server received client name " + clientName);
             }
 
-            // ack is 1 if successful connection
-            // todo: make this into a real packet based on design
-            System.out.println("Sending acknowledgement");
-            outToClient.writeBytes("1\n");
+            if (clientName == null || outgoingSocketsByName.containsKey(clientName)) {
+                // ack is 0 if client name already exists
+                System.out.println("Sending failed acknowledgement to client " + clientName);
+                ProtocolHelper.createAndSendMessage("ACK", Integer.toString(0), outToClient);
 
-            outgoingSocketsByName.put(clientName, connectionSocket);
+                // close connection - force client to re-request
+                connectionSocket.close();
+            } else {
+                // ack is 1 if successful connection
+                System.out.println("Sending successful acknowledgement to client " + clientName);
+                ProtocolHelper.createAndSendMessage("ACK", Integer.toString(1), outToClient);
 
-            TCPClientHandler clientConnection = new TCPClientHandler(connectionSocket, incomingMessageQueue, clientName);
-            Thread thread = new Thread(clientConnection);
-            thread.start();
+                outgoingSocketsByName.put(clientName, connectionSocket);
 
-            logConnectionStart(clientName, new Date());
-        }
+                TCPClientHandler clientConnection = new TCPClientHandler(connectionSocket, incomingMessageQueue, clientName);
+                Thread thread = new Thread(clientConnection);
+                thread.start();
 
-    }
-
-    public static void main(String[] args) throws Exception {
-        try {
-            Integer inputPort = Integer.parseInt(args[0]);
-
-            // todo: check that port is valid
-
-            TCPServer server = new TCPServer(inputPort);
-            server.runServer();
-        } catch (NumberFormatException e) {
-            System.out.println("Incorrect or missing arguments, please add a valid port number");
+                logConnectionStart(clientName, new Date());
+            }
         }
     }
 
+    /***
+     * Child class for handling Math calculations
+     * Takes input from all client handling threads via incomingMessageQueue
+     * Responds to sockets as saved in outgoingSocketsByName
+     */
+    class MathThread implements Runnable {
+        public void run() {
+            while (!closing) {
+                try {
+                    if (!incomingMessageQueue.isEmpty()) {
+                        Message mathMessage = incomingMessageQueue.take();
+                        if (mathMessage.exit) {
+                            outgoingSocketsByName.get(mathMessage.name).close();
+                            outgoingSocketsByName.remove(mathMessage.name);
+
+                            System.out.println("Closed socket " + mathMessage.name);
+                        } else {
+                            System.out.println("Received math string " + mathMessage.message + " from " + mathMessage.name);
+
+                            // do math
+                            Double result = Calculator.calculate(mathMessage.message);
+                            // convert to string; use DecimalFormat
+                            // because this should not show unnecessary zeroes or decimals over 2 places
+                            String stringResult = new DecimalFormat("#.##").format(result);
+
+                            // get output stream by name
+                            DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
+
+                            // if the class is invalid, send res with valid = 0
+                            if (result == null) {
+                                ProtocolHelper.createAndSendMessage("RES", "0", outputStream);
+                                System.out.println("Error in math calculation for client " + mathMessage.name);
+                            } else {
+                                // send response: RES result
+                                System.out.println("Math result: sending " + result + " to client " + mathMessage.name);
+                                ProtocolHelper.createAndSendMessage("RES", "1;" + stringResult, outputStream);
+                            }
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    closing = true;
+                } catch (IOException e) {
+                    e.printStackTrace();
+                }
+            }
+            System.out.println("Math thread is closing");
+        }
+    }
 }
-
-
