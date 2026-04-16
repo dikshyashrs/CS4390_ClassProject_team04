@@ -81,7 +81,7 @@ public class Parser {
         if (start == pos) {
             throw new IllegalArgumentException(
                     "expected a number at position " + pos +
-                    (hasMore() ? " near '" + input.charAt(pos) + "'" : ""));
+                            (hasMore() ? " near '" + input.charAt(pos) + "'" : ""));
         }
         return Double.parseDouble(input.substring(start, pos));
     }
@@ -90,17 +90,20 @@ public class Parser {
     private void skipWhitespace() {
         while (pos < input.length() && input.charAt(pos) == ' ') pos++;
     }
-    // Return the current character without advancing. 
+
+    // Return the current character without advancing.
     public char peek() {
         skipWhitespace();
         return input.charAt(pos);
     }
-    // Advance past the current character. 
+
+    // Advance past the current character.
     private void advance() {
         skipWhitespace();
         pos++;
     }
-    // True if there are unprocessed non-whitespace characters remaining. 
+
+    // True if there are unprocessed non-whitespace characters remaining.
     public boolean hasMore() {
         int temp = pos;
         while (temp < input.length() && input.charAt(temp) == ' ') temp++;

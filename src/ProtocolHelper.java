@@ -8,8 +8,8 @@ public class ProtocolHelper {
     /**
      * Create a basic message to send as a string
      *
-     * @param messageType "RES", "CALC", "EXIT", etc.
-     * @param data        data
+     * @param messageType  "RES", "CALC", "EXIT", etc.
+     * @param data         data
      * @param outputStream output stream to current client
      */
     public static void createAndSendMessage(String messageType, String data, DataOutputStream outputStream) throws IOException {
