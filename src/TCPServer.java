@@ -4,7 +4,9 @@
  */
 
 import java.io.*;
-import java.net.*;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.text.DecimalFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -13,67 +15,32 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
 class TCPServer {
-    // one single incomingMessageQueue manages input from all threads to the server
-    // this is a BlockingQueue to prevent synchronization issues
-    private BlockingQueue<Message> incomingMessageQueue;
+    // constant vars
+    static final String FILENAME = "connections.log";
     private final Map<String, Socket> outgoingSocketsByName;
 
     // server port number (assigned in constructor)
     Integer port;
     // boolean to help shut down and close the connection
     boolean closing = false;
-
-    // constant vars
-    static final String FILENAME = "connections.log";
-
-
-    /***
-     * Child class for handling Math calculations
-     * Takes input from all client handling threads via incomingMessageQueue
-     * Responds to sockets as saved in outgoingSocketsByName
-     */
-    class MathThread implements Runnable {
-        public void run() {
-
-            while (!closing) {
-                try {
-                    if (!incomingMessageQueue.isEmpty()) {
-                        Message mathMessage = incomingMessageQueue.take();
-                        if (mathMessage.exit) {
-                            outgoingSocketsByName.get(mathMessage.name).close();
-                            outgoingSocketsByName.remove(mathMessage.name);
-
-                            System.out.println("Closed socket " + mathMessage.name);
-                        } else {
-                            System.out.println("Received math string " + mathMessage.message + " from " + mathMessage.name);
-
-                            // do math
-                            Integer result = Calculator.calculate(mathMessage.message);
-
-                            // get output stream by name
-                            DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
-
-                            // if the class is invalid, send res with valid = 0
-                            if (result == null) {
-                                ProtocolHelper.createAndSendMessage("RES", "0", outputStream);
-                                System.out.println("Error in math calculation for client " + mathMessage.name);
-                            } else {
-                                // send response: RES result
-                                System.out.println("Math result: sending " + result + " to client " + mathMessage.name);
-                                ProtocolHelper.createAndSendMessage("RES", "1;" + result.toString(), outputStream);
-                            }
-                        }
-                    }
-                } catch (InterruptedException | IOException e) {
-                    e.printStackTrace();
-                }
-            }
-        }
-    }
+    // one single incomingMessageQueue manages input from all threads to the server
+    // this is a BlockingQueue to prevent synchronization issues
+    private BlockingQueue<Message> incomingMessageQueue;
 
     TCPServer(Integer _port) {
         port = _port;
         outgoingSocketsByName = new HashMap<String, Socket>();
+    }
+
+    static void main(String[] args) throws Exception {
+        try {
+            Integer inputPort = Integer.parseInt(args[0]);
+
+            TCPServer server = new TCPServer(inputPort);
+            server.runServer();
+        } catch (NumberFormatException e) {
+            System.out.println("Incorrect or missing arguments, please add a valid port number");
+        }
     }
 
     private void logConnectionStart(String clientName, Date connectionTime) {
@@ -94,8 +61,27 @@ class TCPServer {
 
         ServerSocket welcomeSocket = new ServerSocket(port);
 
-        Thread t = new Thread(new MathThread());
-        t.start();
+        Thread mathThread = new Thread(new MathThread());
+        mathThread.start();
+
+        /*
+         * Add shutdown hook to handle ctrl+c
+         * Clears all threads and closes connections
+         */
+        Runtime.getRuntime().addShutdownHook(new Thread() {
+            public void run() {
+                closing = true;
+                // Close all connections. Client threads will automatically shut down after connection ends.
+                System.out.println("Shutting down - closing all connections");
+                outgoingSocketsByName.forEach((key, socket) -> {
+                    try {
+                        socket.close();
+                    } catch (IOException e) {
+                        System.out.println("Failed to close connection for client " + key);
+                    }
+                });
+            }
+        });
 
         while (!closing) {
             Socket connectionSocket = welcomeSocket.accept();
@@ -136,20 +122,54 @@ class TCPServer {
                 logConnectionStart(clientName, new Date());
             }
         }
-
     }
 
-    static void main(String[] args) throws Exception {
-        try {
-            Integer inputPort = Integer.parseInt(args[0]);
+    /***
+     * Child class for handling Math calculations
+     * Takes input from all client handling threads via incomingMessageQueue
+     * Responds to sockets as saved in outgoingSocketsByName
+     */
+    class MathThread implements Runnable {
+        public void run() {
+            while (!closing) {
+                try {
+                    if (!incomingMessageQueue.isEmpty()) {
+                        Message mathMessage = incomingMessageQueue.take();
+                        if (mathMessage.exit) {
+                            outgoingSocketsByName.get(mathMessage.name).close();
+                            outgoingSocketsByName.remove(mathMessage.name);
 
-            TCPServer server = new TCPServer(inputPort);
-            server.runServer();
-        } catch (NumberFormatException e) {
-            System.out.println("Incorrect or missing arguments, please add a valid port number");
+                            System.out.println("Closed socket " + mathMessage.name);
+                        } else {
+                            System.out.println("Received math string " + mathMessage.message + " from " + mathMessage.name);
+
+                            // do math
+                            Double result = Calculator.calculate(mathMessage.message);
+                            // convert to string; use DecimalFormat
+                            // because this should not show unnecessary zeroes or decimals over 2 places
+                            String stringResult = new DecimalFormat("#.##").format(result);
+
+                            // get output stream by name
+                            DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
+
+                            // if the class is invalid, send res with valid = 0
+                            if (result == null) {
+                                ProtocolHelper.createAndSendMessage("RES", "0", outputStream);
+                                System.out.println("Error in math calculation for client " + mathMessage.name);
+                            } else {
+                                // send response: RES result
+                                System.out.println("Math result: sending " + result + " to client " + mathMessage.name);
+                                ProtocolHelper.createAndSendMessage("RES", "1;" + stringResult, outputStream);
+                            }
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    closing = true;
+                } catch (IOException e) {
+                    e.printStackTrace();
+                }
+            }
+            System.out.println("Math thread is closing");
         }
     }
-
 }
-
-

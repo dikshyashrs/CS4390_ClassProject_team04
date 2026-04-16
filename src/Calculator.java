@@ -9,7 +9,7 @@ public class Calculator {
      * @param mathString the expression to evaluate 
      * @return the integer result, or null if the expression is invalid
      */
-    public static Integer calculate(String mathString) {
+    public static Double calculate(String mathString) {
         if (mathString == null || mathString.isBlank()) {
             System.out.println("Error: empty expression");
             return null;
@@ -21,7 +21,7 @@ public class Calculator {
                 System.out.println("Error: unexpected character '" + parser.peek() + "' in expression");
                 return null;
             }
-            return (int) result;
+            return result;
         } catch (ArithmeticException e) {
             System.out.println("Error: " + e.getMessage());
             return null;

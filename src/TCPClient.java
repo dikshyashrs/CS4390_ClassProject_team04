@@ -22,6 +22,13 @@ class TCPClient {
     Integer serverPort;
     String serverIp;
 
+    // internal parameters
+    boolean closing = false;
+    Socket clientSocket = null;
+    BufferedReader inFromUser = null;
+    BufferedReader inFromServer = null;
+    DataOutputStream outToServer = null;
+
     /***
      * Create a TCPClient object
      * @param _serverPort port number of server
@@ -45,13 +52,6 @@ class TCPClient {
         String ackFromServer = "0";
         System.out.println("Client is running: ");
 
-        boolean closing = false;
-
-        Socket clientSocket = null;
-        BufferedReader inFromUser = null;
-        BufferedReader inFromServer = null;
-        DataOutputStream outToServer = null;
-
         try {
 
             // init socket and streams
@@ -64,6 +64,19 @@ class TCPClient {
                             InputStreamReader(clientSocket.getInputStream()));
             outToServer =
                     new DataOutputStream(clientSocket.getOutputStream());
+
+            // Add shutdown hook: If interrupted: send "EXIT"
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                // send EXIT message to server
+                if (!clientSocket.isClosed()) {
+                    try {
+                        outToServer.writeBytes("EXIT\n");
+                    } catch (IOException e) {
+                        System.out.println("Failed to notify server of interruption.");
+                    }
+                    closing = true;
+                }
+            }));
 
 
             // continue reconnecting while the server sends back failed connections
@@ -117,43 +130,40 @@ class TCPClient {
             }
 
             // after setting type, check that it is valid (this will occur name is correct, not duplicate)
-            while (!closing) {
-                try {
-                    System.out.println("Enter a math expression; maximum length is 300 characters. To close your connection, enter 'EXIT'.");
-                    String mathExpression = inFromUser.readLine();
-                    if (mathExpression.toLowerCase().contains("exit")) {
-                        // send EXIT message to server
-                        outToServer.writeBytes("EXIT\n");
-                        closing = true;
-                    } else if (!Calculator.isValidExpression(mathExpression) || mathExpression.length() > 300) {
-                        // check expressions before ending them to the server
-                        System.out.println("Invalid expression; please try again");
-                    } else {
-                        // send math expression to server (space-separated)
-                        ProtocolHelper.createAndSendMessage("CALC", clientName + ";" + mathExpression, outToServer);
+            while (!closing && !clientSocket.isClosed()) {
+                // try {
+                System.out.println("Enter a math expression; maximum length is 300 characters. To close your connection, enter 'EXIT'.");
+                String mathExpression = inFromUser.readLine();
+                if (mathExpression.toLowerCase().contains("exit")) {
+                    // send EXIT message to server
+                    outToServer.writeBytes("EXIT\n");
+                    closing = true;
+                } else if (!Calculator.isValidExpression(mathExpression) || mathExpression.length() > 300) {
+                    // check expressions before ending them to the server
+                    System.out.println("Invalid expression; please try again");
+                } else {
+                    // send math expression to server (space-separated)
+                    ProtocolHelper.createAndSendMessage("CALC", clientName + ";" + mathExpression, outToServer);
 
-                        // this is blocking - will wait for response
-                        String resultFromServer = inFromServer.readLine();
+                    // this is blocking - will wait for response
+                    String resultFromServer = inFromServer.readLine();
 
-                        // split out result
-                        String[] mathResult = resultFromServer.split(";");
-                        if (mathResult.length >= 2 && Objects.equals(mathResult[0], "RES")) {
-                            if (Integer.parseInt(mathResult[1]) == 1 && mathResult.length >= 3) { // valid prompt
-                                System.out.println("Result from server: " + mathResult[2]);
-                            } else {
-                                System.out.println("Invalid math expression; please double-check your syntax");
-                            }
+                    // split out result
+                    String[] mathResult = resultFromServer.split(";");
+                    if (mathResult.length >= 2 && Objects.equals(mathResult[0], "RES")) {
+                        if (Integer.parseInt(mathResult[1]) == 1 && mathResult.length >= 3) { // valid prompt
+                            System.out.println("Result from server: " + mathResult[2]);
                         } else {
-                            System.out.println("Invalid response received from server");
+                            System.out.println("Invalid math expression; please double-check your syntax");
                         }
+                    } else {
+                        System.out.println("Invalid response received from server");
                     }
-                } catch (IOException e) {
-                    System.out.println("InputError, please try again");
                 }
             }
 
         } catch (IOException e) {
-            System.out.println("Error occurred in connection. Please run again with a new port number.");
+            System.out.println("Connection Error occurred. Please double check your server address and port number and run again.");
         }
     }
 
