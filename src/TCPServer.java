@@ -26,6 +26,11 @@ class TCPServer {
     static final String FILENAME = "connections.log";
 
 
+    /***
+     * Child class for handling Math calculations
+     * Takes input from all client handling threads via incomingMessageQueue
+     * Responds to sockets as saved in outgoingSocketsByName
+     */
     class MathThread implements Runnable {
         public void run() {
 
@@ -50,20 +55,18 @@ class TCPServer {
                             // if the class is invalid, send res with valid = 0
                             if (result == null) {
                                 ProtocolHelper.createAndSendMessage("RES", "0", outputStream);
+                                System.out.println("Error in math calculation for client " + mathMessage.name);
+                            } else {
+                                // send response: RES result
+                                System.out.println("Math result: sending " + result);
+                                ProtocolHelper.createAndSendMessage("RES", "1 " + result.toString(), outputStream);
                             }
-
-                            // send response: RES result
-                            System.out.println("Math result: sending " + result);
-                            ProtocolHelper.createAndSendMessage("RES", "1 " + result.toString(), outputStream);
                         }
                     }
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                } catch (IOException e) {
+                } catch (InterruptedException | IOException e) {
                     e.printStackTrace();
                 }
             }
-
         }
     }
 
