@@ -168,7 +168,7 @@ class TCPClient {
         }
     }
 
-    static void main(String[] args) {
+    public static void main(String[] args) {
         try {
             TCPClient tcpClient = new TCPClient(Integer.parseInt(args[0]), args[1], args[2]);
             tcpClient.runClient();
