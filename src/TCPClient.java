@@ -16,7 +16,7 @@ class TCPClient {
      * @return true if name is valid, false if not
      */
     public static boolean isValidName(String name) {
-        return (!name.isEmpty()) && (!name.contains(";") && name.length() < 300);
+        return (!name.isEmpty()) && (!name.contains(";")) && (name.length() <= 300);
     }
 
     String clientName;
