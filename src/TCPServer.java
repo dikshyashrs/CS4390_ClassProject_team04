@@ -168,9 +168,6 @@ class TCPServer {
 
                             // do math
                             Double result = Calculator.calculate(mathMessage.message);
-                            // convert to string; use DecimalFormat
-                            // because this should not show unnecessary zeroes or decimals over 2 places
-                            // String stringResult = new DecimalFormat("#.##").format(result);
 
                             // get output stream by name
                             DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
