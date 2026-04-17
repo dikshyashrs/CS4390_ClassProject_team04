@@ -34,7 +34,7 @@ class TCPServer {
         outgoingSocketsByName = new HashMap<String, Socket>();
     }
 
-    static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws Exception {
         try {
             Integer inputPort = Integer.parseInt(args[0]);
 
@@ -170,7 +170,7 @@ class TCPServer {
                             Double result = Calculator.calculate(mathMessage.message);
                             // convert to string; use DecimalFormat
                             // because this should not show unnecessary zeroes or decimals over 2 places
-                            String stringResult = new DecimalFormat("#.##").format(result);
+                            // String stringResult = new DecimalFormat("#.##").format(result);
 
                             // get output stream by name
                             DataOutputStream outputStream = new DataOutputStream(outgoingSocketsByName.get(mathMessage.name).getOutputStream());
@@ -180,7 +180,11 @@ class TCPServer {
                                 logMathRequest(mathMessage.name, mathMessage.message, "INVALID");
                                 ProtocolHelper.createAndSendMessage("RES", "0", outputStream);
                                 System.out.println("Error in math calculation for client " + mathMessage.name);
-                            } else {
+                            } else {                              
+                                // convert to string; use DecimalFormat
+                                // because this should not show unnecessary zeroes or decimals over 2 places
+                                // only runs if result is not null 
+                                String stringResult = new DecimalFormat("#.##").format(result);
                                 // send response: RES result
                                 logMathRequest(mathMessage.name, mathMessage.message, stringResult);
                                 System.out.println("Math result: sending " + result + " to client " + mathMessage.name);
