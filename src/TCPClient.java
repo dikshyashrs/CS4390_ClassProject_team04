@@ -16,7 +16,7 @@ class TCPClient {
      * @return true if name is valid, false if not
      */
     public static boolean isValidName(String name) {
-        return (!name.isEmpty()) && (!name.contains(";"));
+        return (!name.isEmpty()) && (!name.contains(";") && name.length() < 300);
     }
 
     String clientName;
@@ -69,7 +69,7 @@ class TCPClient {
             // Add shutdown hook: If interrupted: send "EXIT"
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 // send EXIT message to server
-                if (!clientSocket.isClosed()) {
+                if (!closing) {
                     try {
                         outToServer.writeBytes("EXIT\n");
                     } catch (IOException e) {
@@ -86,7 +86,7 @@ class TCPClient {
                 try {
                     if (clientName == null || clientSocket == null) {
                         // need to prompt for new name
-                        System.out.println("Invalid name, please try again");
+                        System.out.println("Invalid name, please try again. Name should be less than 300 characters and contain no semicolons.");
                         String newName = null;
 
                         newName = inFromUser.readLine();
@@ -132,8 +132,7 @@ class TCPClient {
 
             // after setting type, check that it is valid (this will occur name is correct, not duplicate)
             while (!closing && !clientSocket.isClosed()) {
-                // try {
-                System.out.println("Enter a math expression; maximum length is 300 characters. To close your connection, enter 'EXIT'.");
+                System.out.println("Enter a math expression; maximum length is 300 characters and numbers should not be longer than 15 digits. To close your connection, enter 'EXIT'.");
                 String mathExpression = inFromUser.readLine();
                 if (mathExpression.toLowerCase().contains("exit")) {
                     // send EXIT message to server
