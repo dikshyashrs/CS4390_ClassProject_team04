@@ -18,6 +18,8 @@ class TCPServer {
     // constant vars
     static final String FILENAME = "connections.log";
     private final Map<String, Socket> outgoingSocketsByName;
+    // times each server connected
+    private final Map<String, Long> connectionTimes = new HashMap<>();
 
     // server port number (assigned in constructor)
     Integer port;
@@ -43,18 +45,38 @@ class TCPServer {
         }
     }
 
-    private void logConnectionStart(String clientName, Date connectionTime) {
-        // TODO: set actual log specs
-        String outputLine = connectionTime.getTime() + "|" + clientName + "|" + "\n";
-        try {
-            // append to file
-            FileWriter fileWriter = new FileWriter(FILENAME, true);
-            fileWriter.write(outputLine);
-            fileWriter.close();
+    // writes to server log as server updates
+    private synchronized void writeLog(String line) {
+        try (FileWriter fw = new FileWriter(FILENAME, true)) {
+            fw.write(line + "\n");
         } catch (IOException e) {
             System.out.println("Error writing to log file: " + e.getMessage());
         }
     }
+
+    // logs client has connected to server
+    private void logConnectionStart(String clientName, Socket socket) {
+        String ts = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss").format(new Date());
+        String ip = socket.getInetAddress().getHostAddress();
+        writeLog(ts + " | CONNECT    | " + clientName + " | ip=" + ip);
+        connectionTimes.put(clientName, System.currentTimeMillis());
+    }
+
+    // logs client disconnected from server
+    void logConnectionEnd(String clientName) {
+        String ts = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss").format(new Date());
+        long start = connectionTimes.getOrDefault(clientName, System.currentTimeMillis());
+        long durationSec = (System.currentTimeMillis() - start) / 1000;
+        writeLog(ts + " | DISCONNECT | " + clientName + " | duration=" + durationSec + "s");
+        connectionTimes.remove(clientName);
+    }
+
+    // logs the math operations requested from server
+    private void logMathRequest(String clientName, String expr, String result) {
+        String ts = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss").format(new Date());
+        writeLog(ts + " | MATH_REQ   | " + clientName + " | expr=" + expr + " | result=" + result);
+    }
+
 
     void runServer() throws IOException {
         incomingMessageQueue = new LinkedBlockingQueue<>();
@@ -111,6 +133,7 @@ class TCPServer {
             } else {
                 // ack is 1 if successful connection
                 System.out.println("Sending successful acknowledgement to client " + clientName);
+                logConnectionStart(clientName, connectionSocket);
                 ProtocolHelper.createAndSendMessage("ACK", Integer.toString(1), outToClient);
 
                 outgoingSocketsByName.put(clientName, connectionSocket);
@@ -118,8 +141,6 @@ class TCPServer {
                 TCPClientHandler clientConnection = new TCPClientHandler(connectionSocket, incomingMessageQueue, clientName);
                 Thread thread = new Thread(clientConnection);
                 thread.start();
-
-                logConnectionStart(clientName, new Date());
             }
         }
     }
@@ -131,11 +152,13 @@ class TCPServer {
      */
     class MathThread implements Runnable {
         public void run() {
+
             while (!closing) {
                 try {
                     if (!incomingMessageQueue.isEmpty()) {
                         Message mathMessage = incomingMessageQueue.take();
                         if (mathMessage.exit) {
+                            logConnectionEnd(mathMessage.name);
                             outgoingSocketsByName.get(mathMessage.name).close();
                             outgoingSocketsByName.remove(mathMessage.name);
 
@@ -154,6 +177,7 @@ class TCPServer {
 
                             // if the class is invalid, send res with valid = 0
                             if (result == null) {
+                                logMathRequest(mathMessage.name, mathMessage.message, "INVALID");
                                 ProtocolHelper.createAndSendMessage("RES", "0", outputStream);
                                 System.out.println("Error in math calculation for client " + mathMessage.name);
                             } else {                              
@@ -162,7 +186,9 @@ class TCPServer {
                                 // only runs if result is not null 
                                 String stringResult = new DecimalFormat("#.##").format(result);
                                 // send response: RES result
+                                logMathRequest(mathMessage.name, mathMessage.message, stringResult);
                                 System.out.println("Math result: sending " + result + " to client " + mathMessage.name);
+                                
                                 ProtocolHelper.createAndSendMessage("RES", "1;" + stringResult, outputStream);
                             }
                         }
